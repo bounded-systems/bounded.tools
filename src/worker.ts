@@ -19,8 +19,9 @@ import { handleGithubDoor } from "./github-door";
 import { listInstallationRepos } from "./reconcile";
 import { decide, dispatch, OWNER } from "./dispatch-events";
 import { decideKeeperDispatch, verifyNotice } from "./keeper-approval";
+import { CaptureDO, handleSecretCapture } from "./secret-capture";
 
-export { CiStateDO };
+export { CiStateDO, CaptureDO };
 
 export type Env = {
   GITHUB_WEBHOOK_SECRET?: string;
@@ -47,6 +48,9 @@ export type Env = {
    *  reconcile yet ⇒ the snapshot reports coverage as unknown. */
   CI_REPOS_KNOWN?: string;
   CI_STATE: DurableObjectNamespace;
+  /** One object per capture ticket (src/secret-capture.ts): a sealed record,
+   *  one write, one claim, gone an hour after the write. */
+  CAPTURE: DurableObjectNamespace;
   /** Service binding to cf-token-broker — the reconcile cron's mint path
    *  (binding.internal/apptoken/bs-door-hooks, metadata:read only) and the
    *  dispatch door's (bs-door-dispatch, contents:write on SELECTED repos). */
@@ -229,6 +233,13 @@ exchange phase — the private key is born machine-side; you never touch it.</p>
     // and this Worker holding PEMs (even in memory) would change the custody
     // class for nothing the lane can't do. A manifest code is a claim ticket,
     // not a key — one hour, one use, worthless once exchanged.
+    // The secret capture page: the manifest ceremony's shape for third-party
+    // values. Sealed to the target repository's GitHub key, kept one hour, one
+    // claim. See src/secret-capture.ts.
+    if (url.pathname === "/secret-capture" || url.pathname === "/secret-capture/claim") {
+      return handleSecretCapture(request, url, env.CAPTURE);
+    }
+
     if (url.pathname === "/app-created") {
       const code = url.searchParams.get("code") ?? "";
       if (!/^[A-Za-z0-9_-]{1,255}$/.test(code)) {
