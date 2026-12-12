@@ -14,10 +14,16 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260813.1",
     "@types/bun": "latest",
+    "@types/libsodium-wrappers": "0.7.14",
     "fast-check": "^4.9.0",
+    "libsodium-wrappers": "0.7.15",
     "wrangler": "4.114.0"
   },
   "overrides": {
     "undici": "7.29.0"
+  },
+  "dependencies": {
+    "blakejs": "1.2.1",
+    "tweetnacl": "1.0.3"
   }
 }
