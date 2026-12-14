@@ -20,6 +20,7 @@ import { listInstallationRepos } from "./reconcile";
 import { decide, dispatch, OWNER } from "./dispatch-events";
 import { decideKeeperDispatch, verifyNotice } from "./keeper-approval";
 import { CaptureDO, handleSecretCapture } from "./secret-capture";
+import { CODE_RE, STATE_RE, claimCode, relayCode } from "./app-relay";
 
 export { CiStateDO, CaptureDO };
 
@@ -183,10 +184,18 @@ export default {
       if (owner === "org" && !/^[A-Za-z0-9-]{1,39}$/.test(org)) {
         return new Response("malformed org", { status: 400 });
       }
+      // ?state= (optional) is the relay's ticket (src/app-relay.ts): GitHub echoes
+      // it on the redirect to /app-created, which stores the code under it. No
+      // state, no relay: the page is exactly what it was.
+      const state = url.searchParams.get("state");
+      if (state !== null && !STATE_RE.test(state)) {
+        return new Response("malformed ?state=", { status: 400 });
+      }
       const action =
-        owner === "user"
+        (owner === "user"
           ? "https://github.com/settings/apps/new"
-          : `https://github.com/organizations/${org}/settings/apps/new`;
+          : `https://github.com/organizations/${org}/settings/apps/new`) +
+        (state !== null ? `?state=${state}` : "");
       let manifest: string;
       try {
         const b64 = (url.searchParams.get("m") ?? "").replace(/-/g, "+").replace(/_/g, "/");
@@ -232,7 +241,9 @@ exchange phase — the private key is born machine-side; you never touch it.</p>
     // the code itself: the exchange response contains the App's private key,
     // and this Worker holding PEMs (even in memory) would change the custody
     // class for nothing the lane can't do. A manifest code is a claim ticket,
-    // not a key — one hour, one use, worthless once exchanged.
+    // not a key — one hour, one use, worthless once exchanged. With ?state= it
+    // also hands the code to the lane that holds state's preimage
+    // (src/app-relay.ts), so the human pastes nothing.
     // The secret capture page: the manifest ceremony's shape for third-party
     // values. Sealed to the target repository's GitHub key, kept one hour, one
     // claim. See src/secret-capture.ts.
@@ -240,15 +251,29 @@ exchange phase — the private key is born machine-side; you never touch it.</p>
       return handleSecretCapture(request, url, env.CAPTURE);
     }
 
+    if (url.pathname === "/app-created/claim") {
+      return claimCode(request, env.CAPTURE);
+    }
+
     if (url.pathname === "/app-created") {
       const code = url.searchParams.get("code") ?? "";
-      if (!/^[A-Za-z0-9_-]{1,255}$/.test(code)) {
+      if (!CODE_RE.test(code)) {
         return new Response("missing or malformed ?code= — this page is the App Manifest redirect target; reach it via the create-app lane, not directly", { status: 400 });
       }
+      const state = url.searchParams.get("state") ?? "";
+      const relayed = STATE_RE.test(state) ? await relayCode(env.CAPTURE, state, code) : "none";
+      const relayNote =
+        relayed === "stored"
+          ? `<p><strong>Relayed: nothing to paste.</strong> The lane that printed your link claims this code itself. You can close this tab.</p>`
+          : relayed === "used"
+            ? `<p><strong>Not relayed:</strong> this link's ticket already carried a code. If the lane's claim fails, start again from phase 1.</p>`
+            : relayed === "failed"
+              ? `<p><strong>Not relayed:</strong> the code could not be stored. Use the paste route below.</p>`
+              : "";
       const html = `<!doctype html><meta charset="utf-8"><title>App created — relay the code</title>
 <body style="font-family:system-ui;max-width:40rem;margin:3rem auto;line-height:1.5">
 <h1>GitHub App created</h1>
-<p>Paste this one-time code into the <strong>create-app</strong> lane's exchange phase
+${relayNote}<p>Paste this one-time code into the <strong>create-app</strong> lane's exchange phase
 (<code>bounded-systems/infra</code> → Actions → <code>create-app.yml</code>, input <code>code</code>):</p>
 <pre style="padding:1rem;border:1px solid #8884;user-select:all">${code}</pre>
 <p>It expires in one hour and dies on first use. The lane exchanges it, validates the
