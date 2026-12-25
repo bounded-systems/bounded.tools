@@ -42,8 +42,7 @@ GitHub API 403s for any repo not attached to the session (84 of 88 org repos,
 measured), while the App is installed org-wide. The sibling of the status
 layer's `/status.json`, so a session allowlists **one owned host**.
 
-Consumers **must** enforce two fields, for the reason
-`docs/handoffs/service-status-layer.md` gives — a reachable-but-stuck snapshot
+Consumers **must** enforce two fields: a reachable-but-stuck snapshot
 serving cheerful green is worse than none, because a parseable snapshot
 suppresses the checks that would have disagreed:
 
