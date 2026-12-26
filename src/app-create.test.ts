@@ -110,4 +110,17 @@ describe("/app-create payload hygiene", () => {
   test("a missing ?m= is refused", async () => {
     expect((await get("owner=user")).status).toBe(400);
   });
+
+  // btoa takes one character per byte, so encode the UTF-8 bytes, as a base64
+  // of the JSON file is.
+  test("non-ASCII text in the manifest is read as UTF-8", async () => {
+    const utf8b64url = (o: unknown) =>
+      btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o))))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    const manifest = { ...MANIFEST, description: "A door — read only." };
+    const html = await (await get(`m=${utf8b64url(manifest)}`)).text();
+    expect(posted(html).description).toBe("A door — read only.");
+  });
 });
