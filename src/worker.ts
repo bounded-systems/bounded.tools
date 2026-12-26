@@ -199,7 +199,9 @@ export default {
       let manifest: string;
       try {
         const b64 = (url.searchParams.get("m") ?? "").replace(/-/g, "+").replace(/_/g, "/");
-        const parsed = JSON.parse(atob(b64));
+        // atob gives one character per byte; the bytes are UTF-8 text.
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
         if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
           throw new Error("not an object");
         }
